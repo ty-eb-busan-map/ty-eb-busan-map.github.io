@@ -165,6 +165,9 @@
       .sheet .row.fixed.church{margin-bottom:0;border-bottom:0;border-radius:12px 12px 0 0}
       .sheet .row.fixed.station{padding-top:0;border-top:0;border-radius:0 0 12px 12px}
     }
+    h1{font-size:clamp(34px,3vw,42px)}
+    h1 .thanks{display:block;margin:0 0 14px;font-size:max(15px,.42em);font-weight:700;line-height:1.5;letter-spacing:-.02em;color:#50555d}
+    h1 .thanks i{font-style:normal;color:#e0475b}
   </style>
 </head>
 <body data-view="all">
@@ -197,7 +200,7 @@
 <section class="stage" id="stage">
   <div class="panel" id="panel">
     <p class="eyebrow">부산 여행 지도</p>
-    <h1>TY&amp;EB<br>부산 꼭 가봐야하는 곳을 추천합니다</h1>
+    <h1><span class="thanks">태영&amp;은빈의 결혼식에<br>와주셔서 감사합니다 <i aria-label="하트">♥</i></span>부산 꼭 가봐야하는 곳을 추천합니다</h1>
     <p class="stats" id="stats"></p>
     <input class="search" id="search" type="search" placeholder="장소 이름으로 찾기" aria-label="장소 이름으로 찾기" autocomplete="off" enterkeyhint="search">
     <div class="segs" role="group" aria-label="장소 분류. 선택한 분류를 다시 누르면 전체를 표시합니다.">
