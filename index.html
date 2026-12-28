@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>부산 여행 지도</title>
+  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
+  <style>
+    /* 전체 폭 지도(회색 바탕) 위에 흰 소개 패널과 동그란 사진 핀. 목록은 크림색 바탕 */
+    :root{--cream:#f2eadf;--badge:#c3dbd8;--navy:#2b3f5f;--gold:#dba94e;--ink:#14181f;--line:#c9ccd1;
+      --cafe:#2b3f5f;--food:#bf6516;--trip:#2f7a80;--gift:#b9446f;
+      --font:"Avenir Next","Montserrat","Apple SD Gothic Neo","Pretendard","Malgun Gothic","Noto Sans KR",sans-serif}
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0;background:var(--cream);color:var(--navy);font:15px/1.4 var(--font)}
+    a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+    .page{max-width:720px;margin:0 auto;padding:12px 18px 40px}
+
+    /* 1. 소개 패널: 큰 제목, 숫자, 검색창, 분류 버튼, 지도 크게 보기 */
+    .stage{position:relative;background:#fff}
+    .panel{position:relative;z-index:6;padding:22px 20px 22px;background:#fff;color:var(--ink)}
+    .eyebrow{margin:0 0 14px;font-size:13px;font-weight:800;letter-spacing:.04em;color:#6b7078}
+    h1{margin:0 0 18px;font-size:clamp(27px,2.7vw,38px);line-height:1.22;font-weight:800;letter-spacing:-.04em;word-break:keep-all}
+    .stats{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 18px;font-size:14px;color:#50555d}
+    .stats b{margin-right:1px;font-size:22px;font-weight:800;color:var(--ink)}
+    .search{display:block;width:100%;height:46px;margin:0 0 16px;padding:0 14px;border:2px solid var(--ink);border-radius:0;background:#fff;color:var(--ink);font:500 15px var(--font);-webkit-appearance:none;appearance:none}
+    .search::placeholder{color:#9aa0a6}
+    .segs{display:flex;flex-wrap:wrap;margin:0 1px 20px 0}
+    .seg{margin:0 -1px -1px 0;padding:10px 14px;border:1px solid var(--line);border-radius:0;background:#fff;color:var(--ink);font:700 14px/1.2 var(--font);white-space:nowrap;cursor:pointer}
+    .seg:hover{background:#f2f3f4}
+    .seg[aria-pressed=true]{position:relative;z-index:1;background:var(--ink);border-color:var(--ink);color:#fff}
+    .more{padding:0 0 4px;border:0;border-bottom:2px solid var(--ink);background:none;color:var(--ink);font:800 16px/1.2 var(--font);cursor:pointer}
+    .reopen{display:none;padding:0;border:0;background:none;color:var(--ink);font:800 14px/1.2 var(--font);cursor:pointer}
+    .panel.is-min{padding:12px 16px}
+    .panel.is-min>:not(.reopen){display:none}
+    .panel.is-min .reopen{display:block}
+    @media(min-width:760px){
+      .panel{position:absolute;left:24px;top:24px;width:clamp(340px,30vw,440px);padding:28px 28px 26px;box-shadow:0 8px 30px #00000029}
+      .panel.is-min{width:auto;padding:12px 16px}
+    }
+
+    /* 2. 지도 */
+    .hero{position:relative;isolation:isolate;height:clamp(420px,64vh,640px);overflow:hidden;background:#dfe3e6}
+    @media(min-width:760px){.hero{height:clamp(600px,82vh,860px)}}
+    #map{position:absolute;inset:0}
+    .mapnote{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:24px;text-align:center;font-weight:700;background:#e9ecee}
+    .stage:fullscreen{display:flex;flex-direction:column;overflow:auto}
+    .stage:fullscreen .hero{flex:1;height:auto}
+    .caption{margin:10px 0 0;font-size:12px;font-weight:600;opacity:.75}
+
+    /* 동그란 핀: 안에는 사진(없으면 분류 색), 아래에는 이름표. 번호는 없다 */
+    .mk{--s:44px;--c:var(--navy);width:var(--s);height:var(--s);padding:0;border:0;background:none;color:#fff;cursor:pointer;font:inherit;z-index:3}
+    .mk.cafe{--c:var(--cafe)} .mk.food{--c:var(--food)} .mk.trip{--c:var(--trip)} .mk.gift{--c:var(--gift)}
+    .mk .disc{position:absolute;inset:0;border-radius:50%;background:var(--c);border:3px solid #fff;overflow:hidden;box-shadow:0 2px 7px #0000004d;transition:transform .15s,box-shadow .15s}
+    .mk .disc img{width:100%;height:100%;object-fit:cover;display:block}
+    .mk .no{position:absolute;inset:0;display:grid;place-items:center;font:800 15px/1 var(--font);pointer-events:none}
+    .mk:hover .disc,.mk:focus-visible .disc,.mk.is-hot .disc{transform:scale(1.1)}
+    .mk.is-selected{z-index:9}
+    .mk.is-selected .disc,.mk.is-hot .disc{box-shadow:0 0 0 4px var(--gold),0 2px 7px #0000004d}
+    .mk .nm{position:absolute;left:50%;top:calc(100% + 4px);transform:translateX(-50%);max-width:190px;padding:2px 8px;border-radius:4px;background:#fff;color:#161616;
+      font:700 12px/1.35 var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 5px #0000003d;pointer-events:none}
+    .mk.no-name .nm{display:none}
+    /* 가까운 장소가 모이면 숫자 원 하나로(사진이 있으면 사진과 개수) */
+    .mk.cluster{z-index:4}
+    .mk.cluster::before{content:'';position:absolute;inset:-7px;border-radius:50%;background:#ffffffb8}
+    .mk.cluster .disc{background:#fff;border-color:var(--navy)}
+    .mk.cluster .no{color:var(--navy);font-size:17px}
+    .mk.cluster.has-photo .disc{border-color:#fff}
+    .mk.cluster.has-photo .no{inset:auto;left:auto;top:auto;right:-7px;bottom:-7px;min-width:23px;height:23px;padding:0 6px;border-radius:12px;background:#161616;border:2px solid #fff;color:#fff;font-size:12px}
+    /* 수영로교회·부산역: 항상 표시. 건물 그림(사진이 있으면 사진)과 이름표 */
+    .mk.hub{--s:60px;z-index:2}
+    .mk.hub .disc{background:var(--badge);border-color:var(--navy);display:grid;place-items:center;overflow:visible}
+    .mk.hub .bld{width:88%;height:88%;display:block}
+    .mk.hub .disc img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}
+    .mk.hub .nm{top:calc(100% + 5px);padding:3px 11px;border-radius:999px;background:var(--navy);color:var(--cream);font-size:13px;font-weight:800;box-shadow:0 0 0 2px #fff}
+    .mk.hub.no-name .nm{display:block}
+    @media(max-width:480px){.mk{--s:38px}.mk.hub{--s:52px}.mk .no{font-size:13px}.mk.hub .nm{font-size:12px;padding:2px 9px}.mk .nm{font-size:11px;max-width:150px}}
+
+    /* 핀을 누르면 아래에 뜨는 카드 */
+    .card{position:absolute;z-index:7;left:24px;bottom:34px;width:min(340px,calc(100% - 48px));display:flex;align-items:center;gap:12px;padding:11px 38px 11px 12px;
+      border-radius:12px;background:var(--navy);color:var(--cream);box-shadow:0 6px 18px #2b3f5f66}
+    @media(max-width:759px){.card{left:10px;right:10px;bottom:30px;width:auto}}
+    .card-pic{position:relative;flex:none;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--c,var(--navy));border:2px solid #fff;overflow:hidden;font-weight:800;font-size:15px}
+    .card-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+    .card-text{min-width:0;display:flex;flex-direction:column;gap:1px}
+    .card-tag{font-size:11px;font-weight:700;opacity:.72}
+    .card-name{font-size:15px;font-weight:800;line-height:1.3;overflow-wrap:anywhere}
+    .card-note{font-size:11.5px;font-weight:600;opacity:.72}
+    .card-link{margin-top:3px;color:var(--gold);font-size:13px;font-weight:800;text-decoration:none}
+    .card-link:hover{text-decoration:underline}
+    .card-x{position:absolute;right:4px;top:4px;width:30px;height:30px;border:0;border-radius:50%;background:none;color:var(--cream);font-size:20px;line-height:1;cursor:pointer}
+
+    /* 3. 목록 */
+    .list{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:1fr;column-gap:28px}
+    @media(min-width:560px){.list{grid-template-columns:1fr 1fr}}
+    .row{display:flex;align-items:center;gap:6px}
+    .row .pick{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:12px;padding:9px 0;border:0;background:none;
+      color:inherit;font:inherit;text-align:left;cursor:pointer}
+    .row .pick:disabled{cursor:default}
+    .n{position:relative;flex:none;display:grid;place-items:center;width:14px;height:14px;isolation:isolate}
+    .n::before{content:'';position:absolute;inset:0;z-index:-1;background:var(--navy);border-radius:50%}
+    .row.food .n::before{background:var(--food)} .row.trip .n::before{background:var(--trip)} .row.gift .n::before{background:var(--gift)}
+    .row.unplaced .n::before{background:none;border:2px dashed #9fb4b6}
+    .n.hub{width:40px;height:40px;margin:0;border-radius:50%;background:var(--badge)}
+    .n.hub::before{display:none}
+    .n.hub svg{width:78%;height:78%}
+    .nm{min-width:0;display:flex;flex-direction:column}
+    .nm b{font-size:14.5px;font-weight:800;line-height:1.3;overflow-wrap:anywhere}
+    .nm small{font-size:11.5px;font-weight:600;opacity:.65;line-height:1.35}
+    .nm small.wait{opacity:.55}
+    .ctag{display:none!important}
+    body[data-view=all] .ctag{display:block!important}
+    .row.unplaced .nm b{opacity:.82}
+    .row:not(.unplaced):hover .nm b,.row:not(.unplaced) .pick:focus-visible .nm b{text-decoration:underline;text-decoration-color:var(--gold);text-decoration-thickness:2.5px;text-underline-offset:3px}
+    .nv{flex:none;padding:4px 0 4px 6px;color:var(--navy);font-size:12.5px;font-weight:800;text-decoration:underline;text-decoration-color:var(--gold);
+      text-decoration-thickness:2.5px;text-underline-offset:3px;white-space:nowrap}
+    /* 목록 디자인: 흰 바탕, 큰 제목, 검은 원 번호, 2단 (번호는 보이는 줄 순서대로 자동) */
+    @font-face{font-family:"ListSans";font-weight:400;font-display:swap;src:url(vendor/pretendard/Pretendard-Regular.subset.woff2) format("woff2")}
+    @font-face{font-family:"ListSans";font-weight:700;font-display:swap;src:url(vendor/pretendard/Pretendard-Bold.subset.woff2) format("woff2")}
+    @font-face{font-family:"ListSans";font-weight:800;font-display:swap;src:url(vendor/pretendard/Pretendard-ExtraBold.subset.woff2) format("woff2")}
+    .sheet{margin-top:22px;padding:26px 20px 18px;background:#fff;color:#111;font-family:"ListSans",var(--font);letter-spacing:-.03em}
+    .sheet h2{margin:0 0 24px;font-size:clamp(30px,6vw,40px);font-weight:800;line-height:1.15;letter-spacing:-.05em}
+    .sheet .list{margin:0;counter-reset:spot;column-gap:30px}
+    .sheet .row{align-items:flex-start}
+    .sheet .row .pick{align-items:flex-start;gap:9px;padding:0 0 18px}
+    .sheet .row:not(.fixed){counter-increment:spot}
+    .sheet .row .n{width:22px;height:22px;margin-top:1px}
+    .sheet .row:not(.fixed) .n::before{content:counter(spot);display:grid;place-items:center;z-index:0;background:#111;border:0;color:#fff;font-size:12px;font-weight:700;letter-spacing:0}
+    .sheet .row.unplaced .n::before{background:#a4a4a4}
+    .sheet .n.hub{width:22px;height:22px;background:none}
+    .sheet .n.hub svg{width:100%;height:100%}
+    .sheet .nm b{font-size:18px;font-weight:800;word-break:keep-all}
+    .sheet .nm small{opacity:1;font-size:13px;font-weight:400;color:#777}
+    .sheet .nm small::before{content:"- "}
+    .sheet .nm small.ctag,.sheet .row.fixed .nm small{display:block!important;margin-top:2px;font-size:15.5px;color:#222}
+    .sheet .nm small.ctag::before,.sheet .row.fixed .nm small::before{content:none}
+    .sheet .nv{padding-top:2px;color:#111;font-weight:700;text-decoration:none}
+    /* 넓은 화면: 목록을 소개 패널 바로 아래(지도 왼쪽)에 같은 너비로 올리고 안에서 스크롤 */
+    @media(min-width:760px){
+      .hero{height:max(760px,100vh)}
+      .sheet{position:absolute;z-index:6;left:24px;bottom:24px;top:calc(var(--panel-h,420px) + 36px);width:clamp(340px,30vw,440px);
+        margin:0;padding:20px 24px 4px;overflow-y:auto;overscroll-behavior:contain;box-shadow:0 8px 30px #00000029}
+      .panel.is-min~.sheet{display:none}
+      .sheet h2{margin-bottom:16px;font-size:24px}
+      .sheet .list{grid-template-columns:1fr}
+      .sheet .row .pick{padding-bottom:14px}
+      .sheet .nm b{font-size:16px}
+      .sheet .nm small.ctag,.sheet .row.fixed .nm small{font-size:13.5px}
+      .panel:not(.is-min)~.hero .card{left:calc(clamp(340px,30vw,440px) + 40px)}
+    }
+    /* 번호 대신 둥근 네모 사진: 목록, 지도 핀, 카드. 모인 핀의 개수 표시도 감춘다(사진이 없을 때만 숫자) */
+    .sheet .row .pick{gap:12px;align-items:center}
+    .sheet .row .n,.sheet .row .n.hub{width:48px;height:48px;margin:0;border-radius:13px;overflow:hidden;background:#e8e8e8}
+    .sheet .row:not(.fixed) .n::before{content:'';background:#e8e8e8}
+    .sheet .n img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+    .sheet .n.hub svg{width:80%;height:80%}
+    .mk .disc,.mk.hub .disc img,.card-pic{border-radius:28%}
+    .mk.cluster::before{border-radius:32%}
+    .mk.cluster.has-photo .no{display:none}
+    /* 기준점(수영로교회·부산역)은 연한 회색 얇은 선 네모로 묶어 표시. 1단에서는 두 줄이 한 네모 */
+    .sheet .row.fixed{margin:0 -10px 14px;padding:10px 9px 0;border:1px solid #d9d9d9;border-radius:12px}
+    .sheet .row.fixed .pick{padding-bottom:10px}
+    @media(min-width:760px){
+      .sheet .row.fixed.church{margin-bottom:0;border-bottom:0;border-radius:12px 12px 0 0}
+      .sheet .row.fixed.station{padding-top:0;border-top:0;border-radius:0 0 12px 12px}
+    }
+  </style>
+</head>
+<body data-view="all">
+<!-- 아이콘과 건물 그림 모음 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+
+    <!-- 부산역: 돔이 있는 역사 -->
+    <symbol id="b-station" viewBox="0 0 120 106">
+      <ellipse cx="60" cy="97" rx="56" ry="9" fill="#7fa3a6" opacity=".35"/><ellipse cx="60" cy="93" rx="56" ry="10" fill="#f6efe0"/>
+      <rect x="14" y="56" width="92" height="34" fill="#e2b25a"/><rect x="12" y="52" width="96" height="6" fill="#b98532"/>
+      <rect x="36" y="38" width="48" height="52" fill="#ebbf6d"/><rect x="33" y="34" width="54" height="6" fill="#b98532"/>
+      <path d="M40 34a20 20 0 0 1 40 0z" fill="#d89c3b"/><rect x="57" y="6" width="6" height="10" fill="#b98532"/><path d="M52 16h16l-8-12z" fill="#a8742a"/>
+      <circle cx="60" cy="50" r="4.5" fill="#f6efe0"/>
+      <g fill="#f6efe0"><path d="M18 84V72a3.5 3.5 0 0 1 7 0v12zM28 84V72a3.5 3.5 0 0 1 7 0v12zM85 84V72a3.5 3.5 0 0 1 7 0v12zM95 84V72a3.5 3.5 0 0 1 7 0v12zM40 84V70a4.5 4.5 0 0 1 9 0v14zM71 84V70a4.5 4.5 0 0 1 9 0v14z"/></g>
+      <path d="M55.5 90V74a4.5 4.5 0 0 1 9 0v16z" fill="#2b3f5f"/>
+    </symbol>
+    <!-- 수영로교회: 종탑과 십자가가 있는 교회 -->
+    <symbol id="b-church" viewBox="0 0 120 106">
+      <ellipse cx="60" cy="97" rx="56" ry="9" fill="#7fa3a6" opacity=".35"/><ellipse cx="60" cy="93" rx="56" ry="10" fill="#f6efe0"/>
+      <rect x="22" y="64" width="76" height="26" fill="#e2b25a"/><path d="M18 66L60 46l42 20z" fill="#b98532"/>
+      <rect x="47" y="38" width="26" height="52" fill="#ebbf6d"/><rect x="45" y="35" width="30" height="5" fill="#b98532"/>
+      <path d="M46 35L60 17l14 18z" fill="#a8742a"/><path d="M60 3v12M55 7.5h10" stroke="#2b3f5f" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M54 56a6 6 0 0 1 12 0v9H54z" fill="#f6efe0"/><path d="M54 90V77a6 6 0 0 1 12 0v13z" fill="#2b3f5f"/>
+      <g fill="#f6efe0"><path d="M27 85V78a3 3 0 0 1 6 0v7zM37 85V78a3 3 0 0 1 6 0v7zM77 85V78a3 3 0 0 1 6 0v7zM87 85V78a3 3 0 0 1 6 0v7z"/></g>
+    </symbol>
+  </defs>
+</svg>
+
+<section class="stage" id="stage">
+  <div class="panel" id="panel">
+    <p class="eyebrow">부산 여행 지도</p>
+    <h1>부산 꼭 가봐야하는 곳을 추천합니다</h1>
+    <p class="stats" id="stats"></p>
+    <input class="search" id="search" type="search" placeholder="장소 이름으로 찾기" aria-label="장소 이름으로 찾기" autocomplete="off" enterkeyhint="search">
+    <div class="segs" role="group" aria-label="장소 분류. 선택한 분류를 다시 누르면 전체를 표시합니다.">
+      <button type="button" class="seg" id="seg-all" aria-pressed="true">전체</button>
+      <!-- cats:start -->
+      <button type="button" class="seg" data-cat="cafe" aria-pressed="false">카페</button>
+      <button type="button" class="seg" data-cat="food" aria-pressed="false">맛집</button>
+      <button type="button" class="seg" data-cat="trip" aria-pressed="false">여행·드라이브</button>
+      <button type="button" class="seg" data-cat="gift" aria-pressed="false">디저트·기념품</button>
+    <!-- cats:end -->
+    </div>
+    <button type="button" class="more" id="more" aria-expanded="true">지도 크게 보기 →</button>
+    <button type="button" class="reopen" id="reopen">검색·분류 열기 +</button>
+  </div>
+
+  <div class="hero" id="hero" aria-label="실제 부산 지도">
+    <div id="map"></div>
+    <p class="mapnote" id="mapnote" hidden></p>
+    <div class="card" id="card" hidden>
+      <span class="card-pic" id="card-pic"></span>
+      <div class="card-text"><span class="card-tag"></span><b class="card-name"></b><span class="card-note" hidden></span><a class="card-link" target="_blank" rel="noopener noreferrer">네이버 지도에서 보기 ↗</a></div>
+      <button type="button" class="card-x" aria-label="카드 닫기">×</button>
+    </div>
+  </div>
+
+  <div class="sheet">
+  <h2>부산 장소 목록</h2>
+  <ol class="list" id="list">
+    <!-- rows:start -->
+    <li class="row fixed church" data-ref="p11"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n hub" aria-hidden="true"><svg viewBox="0 0 120 106"><use href="#b-church"/></svg><img src="thumbs/%EC%88%98%EC%98%81%EB%A1%9C%EA%B5%90%ED%9A%8C%20%EC%98%88%EC%8B%9D.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>수영로교회 예식</b><small>기준점</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%B4%EC%9A%B4%EB%8C%80%EA%B5%AC%20%EC%88%98%EC%98%81%EB%A1%9C%EA%B5%90%ED%9A%8C" target="_blank" rel="noopener noreferrer" aria-label="수영로교회 예식, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row fixed station" data-ref="p28"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n hub" aria-hidden="true"><svg viewBox="0 0 120 106"><use href="#b-station"/></svg><img src="thumbs/%EB%B6%80%EC%82%B0%EC%97%AD%20GOAL%21.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>부산역 GOAL!</b><small>기준점</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%EC%97%AD%20KTX" target="_blank" rel="noopener noreferrer" aria-label="부산역 GOAL!, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row cafe" data-cat="cafe" data-ref="p3"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%95%84%EB%82%9C%ED%8B%B0%20%EC%BD%94%EB%B8%8C%20%EC%BA%90%EB%B9%84%EB%84%A4%20%EB%93%9C%20%EC%81%98%EC%95%84%EC%8F%AD%20%EC%B9%B4%ED%8E%98.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>아난티 코브 캐비네 드 쁘아쏭 카페</b><small class="ctag">카페</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EA%B8%B0%EC%9E%A5%20%EC%95%84%EB%82%9C%ED%8B%B0%20%EC%BD%94%EB%B8%8C%20%EC%BA%90%EB%B9%84%EB%84%A4%20%EB%93%9C%20%EC%81%98%EC%95%84%EC%8F%AD%20%EC%B9%B4%ED%8E%98" target="_blank" rel="noopener noreferrer" aria-label="아난티 코브 캐비네 드 쁘아쏭 카페, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row cafe" data-cat="cafe" data-ref="p4"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%A7%88%EB%A6%AC%EC%86%94.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>마리솔</b><small class="ctag">카페</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1728377187" target="_blank" rel="noopener noreferrer" aria-label="마리솔, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row cafe" data-cat="cafe" data-ref="p9"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%AA%A8%EB%AA%A8%EC%8A%A4%EC%BB%A4%ED%94%BC.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>모모스커피</b><small class="ctag">카페</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%98%A8%EC%B2%9C%EC%9E%A5%20%EB%AA%A8%EB%AA%A8%EC%8A%A4%EC%BB%A4%ED%94%BC" target="_blank" rel="noopener noreferrer" aria-label="모모스커피, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row cafe" data-cat="cafe" data-ref="p10"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%95%84%ED%8B%80%EB%A6%AC%EC%97%90%20%EC%8A%A4%EB%AF%B8%EB%8B%A4%20%EB%AF%B8%ED%8F%AC%EC%A0%90.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>아틀리에 스미다 미포점</b><small class="ctag">카페</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/2063997490" target="_blank" rel="noopener noreferrer" aria-label="아틀리에 스미다 미포점, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row cafe" data-cat="cafe" data-ref="p17"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%82%BC%EC%A0%95%ED%83%80%EC%9B%8C%207%EC%B8%B5.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>삼정타워 7층</b><small class="ctag">카페</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%82%BC%EC%A0%95%ED%83%80%EC%9B%8C" target="_blank" rel="noopener noreferrer" aria-label="삼정타워 7층, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row cafe" data-cat="cafe" data-ref="p23"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%B9%88%ED%8B%B0%EC%A7%8038.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>빈티지38</b><small class="ctag">카페</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%A0%84%ED%8F%AC%20%EB%B9%88%ED%8B%B0%EC%A7%8038" target="_blank" rel="noopener noreferrer" aria-label="빈티지38, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row cafe" data-cat="cafe" data-ref="p45"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%ED%94%BC%EC%95%84%ED%81%AC%20%EC%B9%B4%ED%8E%98%26%EB%B2%A0%EC%9D%B4%EC%BB%A4%EB%A6%AC.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>피아크 카페&amp;베이커리</b><small class="ctag">카페</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1197585631" target="_blank" rel="noopener noreferrer" aria-label="피아크 카페&amp;베이커리, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p1"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EA%B8%B0%EC%9E%A5%EA%B5%AD%EB%B3%B4%EB%AF%B8%EC%97%AD%EA%B5%AD.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>기장국보미역국</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/36522086" target="_blank" rel="noopener noreferrer" aria-label="기장국보미역국, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p5"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%96%B4%EB%B6%80%EB%B0%A5%EC%83%81.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>어부밥상</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%96%B4%EB%B6%80%EB%B0%A5%EC%83%81" target="_blank" rel="noopener noreferrer" aria-label="어부밥상, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p8"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EA%B1%B0%EB%8C%80%EB%8F%BC%EC%A7%80%EA%B5%AD%EB%B0%A5.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>거대돼지국밥</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%B4%EC%9A%B4%EB%8C%80%20%EA%B1%B0%EB%8C%80%EB%8F%BC%EC%A7%80%EA%B5%AD%EB%B0%A5" target="_blank" rel="noopener noreferrer" aria-label="거대돼지국밥, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p12"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%86%8D%EC%94%A8%EC%9B%90%ED%95%9C%EB%8C%80%EA%B5%AC%ED%83%95%20%EB%AF%B8%ED%8F%AC%EB%B3%B8%EC%A0%90.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>속씨원한대구탕 미포본점</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/11833768" target="_blank" rel="noopener noreferrer" aria-label="속씨원한대구탕 미포본점, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p13"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%83%89%EC%88%98%ED%83%95%EA%B0%80%EB%93%A0.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>냉수탕가든</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/11632216" target="_blank" rel="noopener noreferrer" aria-label="냉수탕가든, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p14"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%ED%95%B4%EC%9A%B4%EB%8C%80%EB%AA%85%EB%AC%BC%ED%8A%80%EA%B9%80.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>해운대명물튀김</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%B4%EC%9A%B4%EB%8C%80%EB%AA%85%EB%AC%BC%ED%8A%80%EA%B9%80" target="_blank" rel="noopener noreferrer" aria-label="해운대명물튀김, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p15"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%B9%A8%EA%B0%84%EB%96%A1%EB%B3%B6%EC%9D%B4.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>빨간떡볶이</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%B4%EC%9A%B4%EB%8C%80%20%EB%B9%A8%EA%B0%84%EB%96%A1%EB%B3%B6%EC%9D%B4" target="_blank" rel="noopener noreferrer" aria-label="빨간떡볶이, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p16"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%ED%95%A0%EB%A7%A4%EC%9E%AC%EC%B2%A9%EA%B5%AD%20%EB%B6%80%EC%82%B0%EB%B3%B8%EC%A0%90.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>할매재첩국 부산본점</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%A0%EB%A7%A4%EC%9E%AC%EC%B2%A9%EA%B5%AD%20%EB%B6%80%EC%82%B0%EB%B3%B8%EC%A0%90" target="_blank" rel="noopener noreferrer" aria-label="할매재첩국 부산본점, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p18"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EA%B0%80%EC%9B%90%EA%B9%80%EB%B0%A5.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>가원김밥</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EA%B0%80%EC%9B%90%EA%B9%80%EB%B0%A5" target="_blank" rel="noopener noreferrer" aria-label="가원김밥, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p20"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%9D%80%ED%98%9C%EA%B0%88%EC%B9%98.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>은혜갈치</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1216451638" target="_blank" rel="noopener noreferrer" aria-label="은혜갈치, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p21"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EA%B3%A0%EC%98%A5.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>고옥</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EA%B3%A0%EC%98%A5" target="_blank" rel="noopener noreferrer" aria-label="고옥, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p26"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%8C%80%EC%BF%A0%EC%9D%B4.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>대쿠이</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EB%8C%80%EC%BF%A0%EC%9D%B4" target="_blank" rel="noopener noreferrer" aria-label="대쿠이, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p32"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%B3%B8%EC%B0%B8%EC%B9%98.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>본참치</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/19501004" target="_blank" rel="noopener noreferrer" aria-label="본참치, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p35"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%8A%A4%EC%8B%9C%ED%98%B8%EC%9A%B0.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>스시호우</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1537897206" target="_blank" rel="noopener noreferrer" aria-label="스시호우, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p36"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%9D%B4%EC%9E%AC%EB%AA%A8%ED%94%BC%EC%9E%90.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>이재모피자</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/16433174" target="_blank" rel="noopener noreferrer" aria-label="이재모피자, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p37"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%A2%85%EA%B0%81%EC%A7%91%20%28%EC%83%88%EC%9A%B0%ED%8A%80%EA%B9%80%EC%9A%B0%EB%8F%99%29.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>종각집 (새우튀김우동)</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/11889392" target="_blank" rel="noopener noreferrer" aria-label="종각집 (새우튀김우동), 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p38"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%82%BC%EC%A7%84%EC%96%B4%EB%AC%B5.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>삼진어묵</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%98%81%EB%8F%84%20%EC%82%BC%EC%A7%84%EC%96%B4%EB%AC%B5" target="_blank" rel="noopener noreferrer" aria-label="삼진어묵, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p42"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%B6%80%ED%8F%89%EA%B9%A1%ED%86%B5%EC%8B%9C%EC%9E%A5.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>부평깡통시장</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EB%B6%80%ED%8F%89%EA%B9%A1%ED%86%B5%EC%8B%9C%EC%9E%A5" target="_blank" rel="noopener noreferrer" aria-label="부평깡통시장, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p43"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%9E%90%EA%B0%88%EC%B9%98%EC%8B%9C%EC%9E%A5.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>자갈치시장</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%9E%90%EA%B0%88%EC%B9%98%EC%8B%9C%EC%9E%A5" target="_blank" rel="noopener noreferrer" aria-label="자갈치시장, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p44"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EA%B9%80%ED%95%B4%EC%8B%9D%EB%8B%B9%20%28%EC%95%84%EA%B5%AC%EC%88%98%EC%9C%A1%29.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>김해식당 (아구수육)</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EA%B9%80%ED%95%B4%EC%8B%9D%EB%8B%B9%20%EC%95%84%EA%B5%AC%EC%88%98%EC%9C%A1" target="_blank" rel="noopener noreferrer" aria-label="김해식당 (아구수육), 네이버 지도 보기">네이버↗</a></li>
+    <li class="row food" data-cat="food" data-ref="p49"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%88%98%EC%88%98%ED%95%98%EC%A7%80%EB%A7%8C%20%EA%B5%89%EC%9E%A5%ED%95%B4.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>수수하지만 굉장해</b><small class="ctag">맛집</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1759244965" target="_blank" rel="noopener noreferrer" aria-label="수수하지만 굉장해, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p2"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%ED%95%B4%EB%8F%99%EC%9A%A9%EA%B6%81%EC%82%AC.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>해동용궁사</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EA%B8%B0%EC%9E%A5%20%ED%95%B4%EB%8F%99%EC%9A%A9%EA%B6%81%EC%82%AC" target="_blank" rel="noopener noreferrer" aria-label="해동용궁사, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p6"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%ED%95%B4%EC%9A%B4%EB%8C%80%EB%B8%94%EB%A3%A8%EB%9D%BC%EC%9D%B8%ED%8C%8C%ED%81%AC.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>해운대블루라인파크</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%B4%EC%9A%B4%EB%8C%80%EB%B8%94%EB%A3%A8%EB%9D%BC%EC%9D%B8%ED%8C%8C%ED%81%AC" target="_blank" rel="noopener noreferrer" aria-label="해운대블루라인파크, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p7"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%ED%95%B4%EC%9A%B4%EB%8C%80%EB%A6%AC%EB%B2%84%ED%81%AC%EB%A3%A8%EC%A6%88.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>해운대리버크루즈</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1572394495" target="_blank" rel="noopener noreferrer" aria-label="해운대리버크루즈, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p19"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%ED%99%A9%EB%A0%B9%EC%82%B0%EC%A0%84%EB%A7%9D%EC%89%BC%ED%84%B0.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>황령산전망쉼터</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1597093229" target="_blank" rel="noopener noreferrer" aria-label="황령산전망쉼터, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p24"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%B2%9C%EB%A7%88%EC%82%B0%20%ED%95%98%EB%8A%98%EC%A0%84%EB%A7%9D%EB%8C%80.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>천마산 하늘전망대</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1922738377" target="_blank" rel="noopener noreferrer" aria-label="천마산 하늘전망대, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p25"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%9A%A9%ED%98%B8%EB%B3%84%EB%B9%9B%EA%B3%B5%EC%9B%90%20%2B%20%EC%9D%B4%EA%B8%B0%EB%8C%80.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>용호별빛공원 + 이기대</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%9A%A9%ED%98%B8%EB%B3%84%EB%B9%9B%EA%B3%B5%EC%9B%90" target="_blank" rel="noopener noreferrer" aria-label="용호별빛공원 + 이기대, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p27"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%B6%80%EC%82%B0%ED%95%AD%20%EC%A0%84%EB%A7%9D%EB%8C%80.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>부산항 전망대</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1927740082" target="_blank" rel="noopener noreferrer" aria-label="부산항 전망대, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p31"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%98%A4%EB%A5%99%EB%8F%84%ED%95%B4%EB%A7%9E%EC%9D%B4%EA%B3%B5%EC%9B%90.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>오륙도해맞이공원</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%98%A4%EB%A5%99%EB%8F%84%ED%95%B4%EB%A7%9E%EC%9D%B4%EA%B3%B5%EC%9B%90" target="_blank" rel="noopener noreferrer" aria-label="오륙도해맞이공원, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p39"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%ED%9D%B0%EC%97%AC%EC%9A%B8%EB%AC%B8%ED%99%94%EB%A7%88%EC%9D%84.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>흰여울문화마을</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%9D%B0%EC%97%AC%EC%9A%B8%EB%AC%B8%ED%99%94%EB%A7%88%EC%9D%84" target="_blank" rel="noopener noreferrer" aria-label="흰여울문화마을, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p40"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%95%84%EB%A0%88%EC%95%84%EC%8B%9D%EC%8A%A4.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>아레아식스</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%98%81%EB%8F%84%20%EC%95%84%EB%A0%88%EC%95%84%EC%8B%9D%EC%8A%A4" target="_blank" rel="noopener noreferrer" aria-label="아레아식스, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p41"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%8B%A4%EB%8C%80%ED%8F%AC%20%ED%95%B4%EC%88%98%EC%9A%95%EC%9E%A5.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>다대포 해수욕장</b><small class="ctag">여행·드라이브</small><small>※ 원 아이콘이 가려져 보이는 초록 이름표 중심을 기준으로 배치</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EB%8B%A4%EB%8C%80%ED%8F%AC%ED%95%B4%EC%88%98%EC%9A%95%EC%9E%A5" target="_blank" rel="noopener noreferrer" aria-label="다대포 해수욕장, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p46"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%95%84%EB%AF%B8%EC%82%B0%20%EC%A0%84%EB%A7%9D%EB%8C%80.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>아미산 전망대</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%95%84%EB%AF%B8%EC%82%B0%20%EC%A0%84%EB%A7%9D%EB%8C%80" target="_blank" rel="noopener noreferrer" aria-label="아미산 전망대, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row trip" data-cat="trip" data-ref="p50"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EA%B4%91%EC%95%88%EB%A6%AC%ED%95%B4%EC%88%98%EC%9A%95%EC%9E%A5.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>광안리해수욕장</b><small class="ctag">여행·드라이브</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/11491655" target="_blank" rel="noopener noreferrer" aria-label="광안리해수욕장, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row gift" data-cat="gift" data-ref="p22"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%82%A8%EC%B2%9C%EB%85%B9%EC%B0%A8%ED%8C%A5%EB%B9%99%EC%88%98.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>남천녹차팥빙수</b><small class="ctag">디저트·기념품</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EB%82%A8%EC%B2%9C%EB%85%B9%EC%B0%A8%ED%8C%A5%EB%B9%99%EC%88%98" target="_blank" rel="noopener noreferrer" aria-label="남천녹차팥빙수, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row gift" data-cat="gift" data-ref="p29"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%98%B5%EC%8A%A4.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>옵스</b><small class="ctag">디저트·기념품</small><small>지점 2곳</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%98%B5%EC%8A%A4" target="_blank" rel="noopener noreferrer" aria-label="옵스, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row gift" data-cat="gift" data-ref="p30"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/BNC%20%EB%B9%B5%EC%A7%91.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>BNC 빵집</b><small class="ctag">디저트·기념품</small><small>지점 10곳</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EB%B9%84%EC%97%94%EC%94%A8%20%EB%B9%B5%EC%A7%91" target="_blank" rel="noopener noreferrer" aria-label="BNC 빵집, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row gift" data-cat="gift" data-ref="p33"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%9A%A9%ED%98%B8%EB%8F%99%ED%95%A0%EB%A7%A4%ED%8C%A5%EB%B9%99%EC%88%98%EB%8B%A8%ED%8C%A5%EC%A3%BD.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>용호동할매팥빙수단팥죽</b><small class="ctag">디저트·기념품</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%9A%A9%ED%98%B8%EB%8F%99%ED%95%A0%EB%A7%A4%ED%8C%A5%EB%B9%99%EC%88%98%EB%8B%A8%ED%8C%A5%EC%A3%BD" target="_blank" rel="noopener noreferrer" aria-label="용호동할매팥빙수단팥죽, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row gift" data-cat="gift" data-ref="p34"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EB%B0%B1%EA%B5%AC%EB%8B%B9.jpg" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>백구당</b><small class="ctag">디저트·기념품</small></span></button><a class="nv" href="https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%A4%91%EA%B5%AC%20%EB%B0%B1%EA%B5%AC%EB%8B%B9" target="_blank" rel="noopener noreferrer" aria-label="백구당, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row gift" data-cat="gift" data-ref="p47"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%83%8C%EB%94%94%EC%8A%A4.png" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>샌디스</b><small class="ctag">디저트·기념품</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1577050652" target="_blank" rel="noopener noreferrer" aria-label="샌디스, 네이버 지도 보기">네이버↗</a></li>
+    <li class="row gift" data-cat="gift" data-ref="p48"><button type="button" class="pick" title="지도에서 위치 보기"><span class="n" aria-hidden="true"><img src="thumbs/%EC%B0%A8%EC%84%A0%EC%B1%85.png" alt="" loading="lazy" onerror="this.remove()"></span><span class="nm"><b>차선책</b><small class="ctag">디저트·기념품</small></span></button><a class="nv" href="https://map.naver.com/p/entry/place/1297318657" target="_blank" rel="noopener noreferrer" aria-label="차선책, 네이버 지도 보기">네이버↗</a></li>
+    <!-- rows:end -->
+  </ol>
+  </div>
+</section>
+
+<main class="page">
+  <p class="caption" id="caption"></p>
+
+  <!-- 지도 핀이 될 장소 자료. places.csv에서 만든다 -->
+  <!-- data:start -->
+    <script type="application/json" id="data">[
+      {"id":"p11","kind":"church","name":"수영로교회 예식","lat":35.1646401,"lng":129.1392254,"fixed":true,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%B4%EC%9A%B4%EB%8C%80%EA%B5%AC%20%EC%88%98%EC%98%81%EB%A1%9C%EA%B5%90%ED%9A%8C","photo":"thumbs/%EC%88%98%EC%98%81%EB%A1%9C%EA%B5%90%ED%9A%8C%20%EC%98%88%EC%8B%9D.jpg","note":""},
+      {"id":"p28","kind":"station","name":"부산역 GOAL!","lat":35.1155532,"lng":129.0425868,"fixed":true,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%EC%97%AD%20KTX","photo":"thumbs/%EB%B6%80%EC%82%B0%EC%97%AD%20GOAL%21.jpg","note":""},
+      {"id":"p3","kind":"cafe","name":"아난티 코브 캐비네 드 쁘아쏭 카페","lat":35.2013855,"lng":129.2295685,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EA%B8%B0%EC%9E%A5%20%EC%95%84%EB%82%9C%ED%8B%B0%20%EC%BD%94%EB%B8%8C%20%EC%BA%90%EB%B9%84%EB%84%A4%20%EB%93%9C%20%EC%81%98%EC%95%84%EC%8F%AD%20%EC%B9%B4%ED%8E%98","photo":"thumbs/%EC%95%84%EB%82%9C%ED%8B%B0%20%EC%BD%94%EB%B8%8C%20%EC%BA%90%EB%B9%84%EB%84%A4%20%EB%93%9C%20%EC%81%98%EC%95%84%EC%8F%AD%20%EC%B9%B4%ED%8E%98.jpg","note":""},
+      {"id":"p4","kind":"cafe","name":"마리솔","lat":35.2722316,"lng":129.2487908,"fixed":false,"href":"https://map.naver.com/p/entry/place/1728377187","photo":"thumbs/%EB%A7%88%EB%A6%AC%EC%86%94.jpg","note":""},
+      {"id":"p9","kind":"cafe","name":"모모스커피","lat":35.2193407,"lng":129.0863849,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%98%A8%EC%B2%9C%EC%9E%A5%20%EB%AA%A8%EB%AA%A8%EC%8A%A4%EC%BB%A4%ED%94%BC","photo":"thumbs/%EB%AA%A8%EB%AA%A8%EC%8A%A4%EC%BB%A4%ED%94%BC.jpg","note":""},
+      {"id":"p10","kind":"cafe","name":"아틀리에 스미다 미포점","lat":35.1584901,"lng":129.1711988,"fixed":false,"href":"https://map.naver.com/p/entry/place/2063997490","photo":"thumbs/%EC%95%84%ED%8B%80%EB%A6%AC%EC%97%90%20%EC%8A%A4%EB%AF%B8%EB%8B%A4%20%EB%AF%B8%ED%8F%AC%EC%A0%90.jpg","note":""},
+      {"id":"p17","kind":"cafe","name":"삼정타워 7층","lat":35.1530039,"lng":129.0596225,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%82%BC%EC%A0%95%ED%83%80%EC%9B%8C","photo":"thumbs/%EC%82%BC%EC%A0%95%ED%83%80%EC%9B%8C%207%EC%B8%B5.jpg","note":""},
+      {"id":"p23","kind":"cafe","name":"빈티지38","lat":35.1545785,"lng":129.0630819,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%A0%84%ED%8F%AC%20%EB%B9%88%ED%8B%B0%EC%A7%8038","photo":"thumbs/%EB%B9%88%ED%8B%B0%EC%A7%8038.jpg","note":""},
+      {"id":"p45","kind":"cafe","name":"피아크 카페&베이커리","lat":35.0861214,"lng":129.0764807,"fixed":false,"href":"https://map.naver.com/p/entry/place/1197585631","photo":"thumbs/%ED%94%BC%EC%95%84%ED%81%AC%20%EC%B9%B4%ED%8E%98%26%EB%B2%A0%EC%9D%B4%EC%BB%A4%EB%A6%AC.jpg","note":""},
+      {"id":"p1","kind":"food","name":"기장국보미역국","lat":35.1836075,"lng":129.2108012,"fixed":false,"href":"https://map.naver.com/p/entry/place/36522086","photo":"thumbs/%EA%B8%B0%EC%9E%A5%EA%B5%AD%EB%B3%B4%EB%AF%B8%EC%97%AD%EA%B5%AD.jpg","note":""},
+      {"id":"p5","kind":"food","name":"어부밥상","lat":35.2621841,"lng":129.2321777,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%96%B4%EB%B6%80%EB%B0%A5%EC%83%81","photo":"thumbs/%EC%96%B4%EB%B6%80%EB%B0%A5%EC%83%81.jpg","note":""},
+      {"id":"p8","kind":"food","name":"거대돼지국밥","lat":35.1619606,"lng":129.1665344,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%B4%EC%9A%B4%EB%8C%80%20%EA%B1%B0%EB%8C%80%EB%8F%BC%EC%A7%80%EA%B5%AD%EB%B0%A5","photo":"thumbs/%EA%B1%B0%EB%8C%80%EB%8F%BC%EC%A7%80%EA%B5%AD%EB%B0%A5.jpg","note":""},
+      {"id":"p12","kind":"food","name":"속씨원한대구탕 미포본점","lat":35.1588348,"lng":129.1708381,"fixed":false,"href":"https://map.naver.com/p/entry/place/11833768","photo":"thumbs/%EC%86%8D%EC%94%A8%EC%9B%90%ED%95%9C%EB%8C%80%EA%B5%AC%ED%83%95%20%EB%AF%B8%ED%8F%AC%EB%B3%B8%EC%A0%90.jpg","note":""},
+      {"id":"p13","kind":"food","name":"냉수탕가든","lat":35.14437,"lng":129.0285753,"fixed":false,"href":"https://map.naver.com/p/entry/place/11632216","photo":"thumbs/%EB%83%89%EC%88%98%ED%83%95%EA%B0%80%EB%93%A0.jpg","note":""},
+      {"id":"p14","kind":"food","name":"해운대명물튀김","lat":35.162159,"lng":129.1626892,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%B4%EC%9A%B4%EB%8C%80%EB%AA%85%EB%AC%BC%ED%8A%80%EA%B9%80","photo":"thumbs/%ED%95%B4%EC%9A%B4%EB%8C%80%EB%AA%85%EB%AC%BC%ED%8A%80%EA%B9%80.jpg","note":""},
+      {"id":"p15","kind":"food","name":"빨간떡볶이","lat":35.1653481,"lng":129.1595764,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%B4%EC%9A%B4%EB%8C%80%20%EB%B9%A8%EA%B0%84%EB%96%A1%EB%B3%B6%EC%9D%B4","photo":"thumbs/%EB%B9%A8%EA%B0%84%EB%96%A1%EB%B3%B6%EC%9D%B4.jpg","note":""},
+      {"id":"p16","kind":"food","name":"할매재첩국 부산본점","lat":35.1519775,"lng":129.116394,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%A0%EB%A7%A4%EC%9E%AC%EC%B2%A9%EA%B5%AD%20%EB%B6%80%EC%82%B0%EB%B3%B8%EC%A0%90","photo":"thumbs/%ED%95%A0%EB%A7%A4%EC%9E%AC%EC%B2%A9%EA%B5%AD%20%EB%B6%80%EC%82%B0%EB%B3%B8%EC%A0%90.jpg","note":""},
+      {"id":"p18","kind":"food","name":"가원김밥","lat":35.1616859,"lng":129.1424103,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EA%B0%80%EC%9B%90%EA%B9%80%EB%B0%A5","photo":"thumbs/%EA%B0%80%EC%9B%90%EA%B9%80%EB%B0%A5.jpg","note":""},
+      {"id":"p20","kind":"food","name":"은혜갈치","lat":35.1569982,"lng":129.1259456,"fixed":false,"href":"https://map.naver.com/p/entry/place/1216451638","photo":"thumbs/%EC%9D%80%ED%98%9C%EA%B0%88%EC%B9%98.jpg","note":""},
+      {"id":"p21","kind":"food","name":"고옥","lat":35.1438484,"lng":129.109436,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EA%B3%A0%EC%98%A5","photo":"thumbs/%EA%B3%A0%EC%98%A5.jpg","note":""},
+      {"id":"p26","kind":"food","name":"대쿠이","lat":35.1520996,"lng":129.0628052,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EB%8C%80%EC%BF%A0%EC%9D%B4","photo":"thumbs/%EB%8C%80%EC%BF%A0%EC%9D%B4.jpg","note":""},
+      {"id":"p32","kind":"food","name":"본참치","lat":35.10486,"lng":129.0350417,"fixed":false,"href":"https://map.naver.com/p/entry/place/19501004","photo":"thumbs/%EB%B3%B8%EC%B0%B8%EC%B9%98.jpg","note":""},
+      {"id":"p35","kind":"food","name":"스시호우","lat":35.0989238,"lng":129.0268425,"fixed":false,"href":"https://map.naver.com/p/entry/place/1537897206","photo":"thumbs/%EC%8A%A4%EC%8B%9C%ED%98%B8%EC%9A%B0.jpg","note":""},
+      {"id":"p36","kind":"food","name":"이재모피자","lat":35.1021447,"lng":129.0307388,"fixed":false,"href":"https://map.naver.com/p/entry/place/16433174","photo":"thumbs/%EC%9D%B4%EC%9E%AC%EB%AA%A8%ED%94%BC%EC%9E%90.jpg","note":""},
+      {"id":"p37","kind":"food","name":"종각집 (새우튀김우동)","lat":35.0998528,"lng":129.0305307,"fixed":false,"href":"https://map.naver.com/p/entry/place/11889392","photo":"thumbs/%EC%A2%85%EA%B0%81%EC%A7%91%20%28%EC%83%88%EC%9A%B0%ED%8A%80%EA%B9%80%EC%9A%B0%EB%8F%99%29.jpg","note":""},
+      {"id":"p38","kind":"food","name":"삼진어묵","lat":35.0933609,"lng":129.0418396,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%98%81%EB%8F%84%20%EC%82%BC%EC%A7%84%EC%96%B4%EB%AC%B5","photo":"thumbs/%EC%82%BC%EC%A7%84%EC%96%B4%EB%AC%B5.jpg","note":""},
+      {"id":"p42","kind":"food","name":"부평깡통시장","lat":35.1014519,"lng":129.0262146,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EB%B6%80%ED%8F%89%EA%B9%A1%ED%86%B5%EC%8B%9C%EC%9E%A5","photo":"thumbs/%EB%B6%80%ED%8F%89%EA%B9%A1%ED%86%B5%EC%8B%9C%EC%9E%A5.jpg","note":""},
+      {"id":"p43","kind":"food","name":"자갈치시장","lat":35.0970924,"lng":129.0288682,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%9E%90%EA%B0%88%EC%B9%98%EC%8B%9C%EC%9E%A5","photo":"thumbs/%EC%9E%90%EA%B0%88%EC%B9%98%EC%8B%9C%EC%9E%A5.jpg","note":""},
+      {"id":"p44","kind":"food","name":"김해식당 (아구수육)","lat":35.0974464,"lng":129.0299225,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EA%B9%80%ED%95%B4%EC%8B%9D%EB%8B%B9%20%EC%95%84%EA%B5%AC%EC%88%98%EC%9C%A1","photo":"thumbs/%EA%B9%80%ED%95%B4%EC%8B%9D%EB%8B%B9%20%28%EC%95%84%EA%B5%AC%EC%88%98%EC%9C%A1%29.jpg","note":""},
+      {"id":"p49","kind":"food","name":"수수하지만 굉장해","lat":35.1534176,"lng":129.0671158,"fixed":false,"href":"https://map.naver.com/p/entry/place/1759244965","photo":"thumbs/%EC%88%98%EC%88%98%ED%95%98%EC%A7%80%EB%A7%8C%20%EA%B5%89%EC%9E%A5%ED%95%B4.jpg","note":""},
+      {"id":"p2","kind":"trip","name":"해동용궁사","lat":35.1884335,"lng":129.2229764,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EA%B8%B0%EC%9E%A5%20%ED%95%B4%EB%8F%99%EC%9A%A9%EA%B6%81%EC%82%AC","photo":"thumbs/%ED%95%B4%EB%8F%99%EC%9A%A9%EA%B6%81%EC%82%AC.jpg","note":""},
+      {"id":"p6","kind":"trip","name":"해운대블루라인파크","lat":35.1612403,"lng":129.1913814,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%95%B4%EC%9A%B4%EB%8C%80%EB%B8%94%EB%A3%A8%EB%9D%BC%EC%9D%B8%ED%8C%8C%ED%81%AC","photo":"thumbs/%ED%95%B4%EC%9A%B4%EB%8C%80%EB%B8%94%EB%A3%A8%EB%9D%BC%EC%9D%B8%ED%8C%8C%ED%81%AC.jpg","note":""},
+      {"id":"p7","kind":"trip","name":"해운대리버크루즈","lat":35.167878,"lng":129.1272973,"fixed":false,"href":"https://map.naver.com/p/entry/place/1572394495","photo":"thumbs/%ED%95%B4%EC%9A%B4%EB%8C%80%EB%A6%AC%EB%B2%84%ED%81%AC%EB%A3%A8%EC%A6%88.jpg","note":""},
+      {"id":"p19","kind":"trip","name":"황령산전망쉼터","lat":35.1593543,"lng":129.0815092,"fixed":false,"href":"https://map.naver.com/p/entry/place/1597093229","photo":"thumbs/%ED%99%A9%EB%A0%B9%EC%82%B0%EC%A0%84%EB%A7%9D%EC%89%BC%ED%84%B0.jpg","note":""},
+      {"id":"p24","kind":"trip","name":"천마산 하늘전망대","lat":35.0936085,"lng":129.0173146,"fixed":false,"href":"https://map.naver.com/p/entry/place/1922738377","photo":"thumbs/%EC%B2%9C%EB%A7%88%EC%82%B0%20%ED%95%98%EB%8A%98%EC%A0%84%EB%A7%9D%EB%8C%80.jpg","note":""},
+      {"id":"p25","kind":"trip","name":"용호별빛공원 + 이기대","lat":35.1328206,"lng":129.1200275,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%9A%A9%ED%98%B8%EB%B3%84%EB%B9%9B%EA%B3%B5%EC%9B%90","photo":"thumbs/%EC%9A%A9%ED%98%B8%EB%B3%84%EB%B9%9B%EA%B3%B5%EC%9B%90%20%2B%20%EC%9D%B4%EA%B8%B0%EB%8C%80.jpg","note":""},
+      {"id":"p27","kind":"trip","name":"부산항 전망대","lat":35.0898289,"lng":129.0208353,"fixed":false,"href":"https://map.naver.com/p/entry/place/1927740082","photo":"thumbs/%EB%B6%80%EC%82%B0%ED%95%AD%20%EC%A0%84%EB%A7%9D%EB%8C%80.jpg","note":""},
+      {"id":"p31","kind":"trip","name":"오륙도해맞이공원","lat":35.101593,"lng":129.1231842,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%98%A4%EB%A5%99%EB%8F%84%ED%95%B4%EB%A7%9E%EC%9D%B4%EA%B3%B5%EC%9B%90","photo":"thumbs/%EC%98%A4%EB%A5%99%EB%8F%84%ED%95%B4%EB%A7%9E%EC%9D%B4%EA%B3%B5%EC%9B%90.jpg","note":""},
+      {"id":"p39","kind":"trip","name":"흰여울문화마을","lat":35.0773961,"lng":129.0456513,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%ED%9D%B0%EC%97%AC%EC%9A%B8%EB%AC%B8%ED%99%94%EB%A7%88%EC%9D%84","photo":"thumbs/%ED%9D%B0%EC%97%AC%EC%9A%B8%EB%AC%B8%ED%99%94%EB%A7%88%EC%9D%84.jpg","note":""},
+      {"id":"p40","kind":"trip","name":"아레아식스","lat":35.093071,"lng":129.0429077,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%98%81%EB%8F%84%20%EC%95%84%EB%A0%88%EC%95%84%EC%8B%9D%EC%8A%A4","photo":"thumbs/%EC%95%84%EB%A0%88%EC%95%84%EC%8B%9D%EC%8A%A4.jpg","note":""},
+      {"id":"p41","kind":"trip","name":"다대포 해수욕장","lat":35.0472221,"lng":128.9616805,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EB%8B%A4%EB%8C%80%ED%8F%AC%ED%95%B4%EC%88%98%EC%9A%95%EC%9E%A5","photo":"thumbs/%EB%8B%A4%EB%8C%80%ED%8F%AC%20%ED%95%B4%EC%88%98%EC%9A%95%EC%9E%A5.jpg","note":"원 아이콘이 가려져 보이는 초록 이름표 중심을 기준으로 배치"},
+      {"id":"p46","kind":"trip","name":"아미산 전망대","lat":35.0528896,"lng":128.9607581,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%95%84%EB%AF%B8%EC%82%B0%20%EC%A0%84%EB%A7%9D%EB%8C%80","photo":"thumbs/%EC%95%84%EB%AF%B8%EC%82%B0%20%EC%A0%84%EB%A7%9D%EB%8C%80.jpg","note":""},
+      {"id":"p50","kind":"trip","name":"광안리해수욕장","lat":35.1508879,"lng":129.1167806,"fixed":false,"href":"https://map.naver.com/p/entry/place/11491655","photo":"thumbs/%EA%B4%91%EC%95%88%EB%A6%AC%ED%95%B4%EC%88%98%EC%9A%95%EC%9E%A5.jpg","note":""},
+      {"id":"p22","kind":"gift","name":"남천녹차팥빙수","lat":35.1407346,"lng":129.1086348,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EB%82%A8%EC%B2%9C%EB%85%B9%EC%B0%A8%ED%8C%A5%EB%B9%99%EC%88%98","photo":"thumbs/%EB%82%A8%EC%B2%9C%EB%85%B9%EC%B0%A8%ED%8C%A5%EB%B9%99%EC%88%98.jpg","note":""},
+      {"id":"p29","kind":"gift","name":"옵스","lat":null,"lng":null,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%98%B5%EC%8A%A4","photo":"thumbs/%EC%98%B5%EC%8A%A4.jpg","note":"","spots":[{"name":"옵스 부산역점","lat":35.1151156,"lng":129.0392211,"href":"https://map.naver.com/p/entry/place/3462496501"},{"name":"옵스 마린시티점","lat":35.1576195,"lng":129.1506404,"href":"https://map.naver.com/p/entry/place/16567963"}]},
+      {"id":"p30","kind":"gift","name":"BNC 빵집","lat":null,"lng":null,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EB%B9%84%EC%97%94%EC%94%A8%20%EB%B9%B5%EC%A7%91","photo":"thumbs/BNC%20%EB%B9%B5%EC%A7%91.jpg","note":"","spots":[{"name":"비엔씨제과 부산역점","lat":35.1153482,"lng":129.0417246,"href":"https://map.naver.com/p/entry/place/616538188"},{"name":"비엔씨제과 부산대병원점","lat":35.1009368,"lng":129.0193316,"href":"https://map.naver.com/p/entry/place/2088841993"},{"name":"비엔씨제과 해운대점","lat":35.161539,"lng":129.1765297,"href":"https://map.naver.com/p/entry/place/33364823"},{"name":"비엔씨제과 엘시티점","lat":35.1596138,"lng":129.1693122,"href":"https://map.naver.com/p/entry/place/2043797650"},{"name":"비엔씨제과 광복점","lat":35.099448,"lng":129.0295755,"href":"https://map.naver.com/p/entry/place/34642450"},{"name":"비엔씨제과 롯데백화점광복점","lat":35.097816,"lng":129.0367126,"href":"https://map.naver.com/p/entry/place/1783980342"},{"name":"비엔씨제과 스토리웨이 부산2층맞이방","lat":35.1146076,"lng":129.0411534,"href":"https://map.naver.com/p/entry/place/1945545491"},{"name":"부산역 비엔씨 박스 앤 컵","lat":35.1148752,"lng":129.041508,"href":"https://map.naver.com/p/entry/place/1636833845"},{"name":"비엔씨도넛 부산역1층점","lat":35.1151869,"lng":129.0416007,"href":"https://map.naver.com/p/entry/place/1869596441"},{"name":"비엔씨제과 초량점","lat":35.1170552,"lng":129.042454,"href":"https://map.naver.com/p/entry/place/155334863"}]},
+      {"id":"p33","kind":"gift","name":"용호동할매팥빙수단팥죽","lat":35.1242332,"lng":129.111084,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%9A%A9%ED%98%B8%EB%8F%99%ED%95%A0%EB%A7%A4%ED%8C%A5%EB%B9%99%EC%88%98%EB%8B%A8%ED%8C%A5%EC%A3%BD","photo":"thumbs/%EC%9A%A9%ED%98%B8%EB%8F%99%ED%95%A0%EB%A7%A4%ED%8C%A5%EB%B9%99%EC%88%98%EB%8B%A8%ED%8C%A5%EC%A3%BD.jpg","note":""},
+      {"id":"p34","kind":"gift","name":"백구당","lat":35.104847,"lng":129.0356903,"fixed":false,"href":"https://map.naver.com/p/search/%EB%B6%80%EC%82%B0%20%EC%A4%91%EA%B5%AC%20%EB%B0%B1%EA%B5%AC%EB%8B%B9","photo":"thumbs/%EB%B0%B1%EA%B5%AC%EB%8B%B9.jpg","note":""},
+      {"id":"p47","kind":"gift","name":"샌디스","lat":35.1482374,"lng":129.1143077,"fixed":false,"href":"https://map.naver.com/p/entry/place/1577050652","photo":"thumbs/%EC%83%8C%EB%94%94%EC%8A%A4.png","note":""},
+      {"id":"p48","kind":"gift","name":"차선책","lat":35.1546852,"lng":129.1198636,"fixed":false,"href":"https://map.naver.com/p/entry/place/1297318657","photo":"thumbs/%EC%B0%A8%EC%84%A0%EC%B1%85.png","note":""}
+    ]</script>
+    <!-- data:end -->
+
+</main>
+
+<script src="vendor/maplibre/maplibre-gl.js"></script>
+<script>
+'use strict';
+(() => {
+  const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';  // 오픈소스 지도 타일. 키와 계정이 필요 없다.
+  const radius = () => hero.clientWidth < 480 ? 40 : 46;   // px: 이보다 가까운 핀은 숫자 원 하나로 합친다
+  const TAG = {cafe: '카페', food: '맛집', trip: '여행·드라이브', gift: '디저트·기념품', church: '기준점', station: '기준점'};
+  const BUILDING = {church: 'b-church', station: 'b-station'};
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const wide = matchMedia('(min-width: 760px)');
+  const stage = document.getElementById('stage'), panel = document.getElementById('panel'), hero = document.getElementById('hero'), host = document.getElementById('map');
+  new ResizeObserver(() => stage.style.setProperty('--panel-h', panel.offsetHeight + 'px')).observe(panel);  // 목록이 패널 바로 아래에 붙도록
+  const card = document.getElementById('card'), note = document.getElementById('mapnote'), caption = document.getElementById('caption');
+  const search = document.getElementById('search'), stats = document.getElementById('stats'), allBtn = document.getElementById('seg-all');
+  const rows = [...document.querySelectorAll('.row')], tabs = [...document.querySelectorAll('.seg[data-cat]')];
+  const items = JSON.parse(document.getElementById('data').textContent).map(d => ({...d, row: rows.find(r => r.dataset.ref === d.id), hidden: false}));
+  // 지점이 여러 곳인 장소(옵스 등)는 목록은 한 줄, 핀은 지점마다 하나씩
+  for (const p of items) p.pins = p.spots ? p.spots.map((s, i) => ({...p, ...s, id: `${p.id}-${i}`, spots: null})) : p.lat != null ? [p] : [];
+  const SVG = 'http://www.w3.org/2000/svg';
+  let cat = null, q = '', map = null, loaded = false, failed = false, markers = [], els = new Map(), selected = null, fitTimer = 0;
+
+  // ---- 패널의 숫자
+  for (const [num, rest] of [[items.length, '곳'], [new Set(items.filter(p => !p.fixed).map(p => p.kind)).size, '개 분류'], [items.filter(p => p.pins.length).length, '곳 지도에 표시']]) {
+    const span = document.createElement('span'), b = document.createElement('b');
+    b.textContent = num;
+    span.append(b, rest);
+    stats.append(span);
+  }
+
+  // ---- 분류와 검색: 수영로교회와 부산역은 항상 남는다. 같은 분류를 다시 누르면 전체. 검색은 모든 분류에서 찾는다.
+  const norm = s => s.toLowerCase().replace(/\s+/g, '');
+  function render(refit) {
+    hideCard();
+    const key = norm(q), view = key ? null : cat;
+    document.body.dataset.view = view || 'all';
+    for (const b of tabs) b.setAttribute('aria-pressed', String(b.dataset.cat === view));
+    allBtn.setAttribute('aria-pressed', String(!view));
+    let shown = 0, n = 0;
+    for (const p of items) {
+      p.hidden = !p.fixed && (key ? !norm(p.name).includes(key) : !!view && p.kind !== view);
+      p.row.hidden = p.hidden;
+      if (p.hidden || p.fixed) continue;
+      shown++;
+      if (p.pins.length) n++;
+    }
+    const lead = key ? `“${q}” 검색: ` : '';
+    caption.textContent = !shown ? (key ? '찾는 장소가 없어요. 이름 일부만 입력해 보세요.' : '') : n === shown
+      ? `${lead}${shown}곳이 모두 지도에 표시돼요 · 수영로교회와 부산역은 항상 표시`
+      : `${lead}${shown}곳 중 위치를 확인한 ${n}곳만 지도에 표시돼요 · 나머지는 목록에서만 볼 수 있어요`;
+    refresh(refit);
+  }
+  function show(next) { cat = next; q = ''; search.value = ''; render(true); }
+  for (const b of tabs) b.addEventListener('click', () => show(!q && cat === b.dataset.cat ? null : b.dataset.cat));
+  allBtn.addEventListener('click', () => show(null));
+  search.addEventListener('input', () => {
+    q = search.value.trim();
+    render(false);
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(() => refresh(true), 300);
+  });
+
+  // ---- 패널 접기: "지도 크게 보기"
+  function togglePanel() {
+    const min = panel.classList.toggle('is-min');
+    document.getElementById('more').setAttribute('aria-expanded', String(!min));
+    refresh(true);
+  }
+  document.getElementById('more').addEventListener('click', togglePanel);
+  document.getElementById('reopen').addEventListener('click', togglePanel);
+
+  // 큰 화면에서는 패널이 지도 왼쪽을 덮으므로, 핀이 패널 뒤에 숨지 않게 그만큼 비워 둔다.
+  function insets() {
+    const left = wide.matches && !panel.classList.contains('is-min') ? panel.offsetWidth + 56 : 70;
+    return {top: 80, bottom: 120, left, right: 70};
+  }
+  const shift = () => { const i = insets(); return [(i.left - i.right) / 2, (i.top - i.bottom) / 2]; };
+
+  // ---- 지도
+  function fail(message) {
+    if (failed) return;
+    failed = true;
+    try { map?.remove(); } catch {}
+    map = null;
+    note.textContent = message;
+    note.hidden = false;
+  }
+  function start() {
+    if (!window.maplibregl) return fail('지도 부품을 불러오지 못했어요. 아래 목록은 그대로 볼 수 있어요.');
+    try {
+      map = new maplibregl.Map({
+        container: host, style: STYLE_URL, center: [129.08, 35.16], zoom: 10.4, minZoom: 8, maxZoom: 18.5,
+        attributionControl: false, dragRotate: false, pitchWithRotate: false, cooperativeGestures: true,
+        locale: {
+          'CooperativeGesturesHandler.WindowsHelpText': 'Ctrl + 스크롤로 지도를 확대·축소해요',
+          'CooperativeGesturesHandler.MacHelpText': '⌘ + 스크롤로 지도를 확대·축소해요',
+          'CooperativeGesturesHandler.MobileHelpText': '두 손가락으로 지도를 움직여 주세요',
+        },
+      });
+    } catch { return fail('이 브라우저에서는 지도를 열 수 없어요. 아래 목록은 그대로 볼 수 있어요.'); }
+    map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'top-right');
+    map.addControl(new maplibregl.FullscreenControl({container: stage}), 'bottom-right');
+    map.addControl(new maplibregl.AttributionControl({compact: true}), 'bottom-right');
+    const timer = setTimeout(() => { if (!loaded) fail('지도 서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요. 아래 목록은 그대로 볼 수 있어요.'); }, 12000);
+    map.once('load', () => { clearTimeout(timer); loaded = true; koreanLabels(); refresh(true); });
+    map.on('error', e => { if (!loaded && e?.error && !e.tile) { clearTimeout(timer); fail('지도 스타일을 불러오지 못했어요. 아래 목록은 그대로 볼 수 있어요.'); } });
+    map.on('moveend', () => refresh(false));
+    map.on('click', hideCard);
+  }
+  // 지도 스타일은 "영문 + 현지어"로 적혀 있어서 한글 이름만 보이게 한다.
+  function koreanLabels() {
+    for (const layer of map.getStyle().layers) {
+      const field = layer.layout?.['text-field'];
+      if (field && JSON.stringify(field).includes('name:nonlatin'))
+        map.setLayoutProperty(layer.id, 'text-field', ['coalesce', ['get', 'name:ko'], ['get', 'name:nonlatin'], ['get', 'name']]);
+    }
+  }
+  const onMap = () => items.filter(p => !p.hidden).flatMap(p => p.pins);
+  function refresh(refit) {
+    if (!map || !loaded) return;
+    const list = onMap();
+    if (refit && list.length) {
+      const bounds = new maplibregl.LngLatBounds();
+      for (const p of list) bounds.extend([p.lng, p.lat]);
+      map.fitBounds(bounds, {padding: insets(), maxZoom: 13, duration: reduced ? 0 : 600});
+    }
+    draw(list);
+  }
+
+  // ---- 핀 그리기
+  // 사진은 다 불러온 뒤에만 원 안에 넣는다. 못 불러오면 분류 색 원(또는 건물 그림)이 그대로 보인다.
+  function addPhoto(p, disc, onLoad) {
+    if (!p.photo) return;
+    const img = new Image();
+    img.alt = '';
+    img.addEventListener('load', () => { disc.append(img); onLoad?.(); }, {once: true});
+    img.src = p.photo;
+  }
+  function pinEl(p, tag) {
+    const root = document.createElement(tag);
+    root.className = `mk ${p.kind}`;
+    const disc = document.createElement('span');
+    disc.className = 'disc';
+    root.append(disc);
+    if (p.fixed) {
+      root.classList.add('hub');
+      const svg = document.createElementNS(SVG, 'svg');
+      svg.setAttribute('class', 'bld'); svg.setAttribute('viewBox', '0 0 120 106'); svg.setAttribute('aria-hidden', 'true');
+      const use = document.createElementNS(SVG, 'use');
+      use.setAttribute('href', '#' + BUILDING[p.kind]);
+      svg.append(use);
+      disc.append(svg);
+      addPhoto(p, disc);                                   // 사진이 있으면 건물 그림 위에 덮는다
+    } else {
+      addPhoto(p, disc);                                     // 사진이 없으면 분류 색 원만 보인다
+    }
+    return root;
+  }
+  function draw(list) {
+    for (const m of markers) m.remove();
+    markers = []; els = new Map();
+    const hubs = list.filter(p => p.fixed), rest = list.filter(p => !p.fixed);
+    const groups = [];
+    for (const it of rest) {
+      const pt = map.project([it.lng, it.lat]);
+      const g = groups.find(q => Math.hypot(q.y - pt.y, q.x - pt.x) < radius());
+      if (!g) { groups.push({items: [it], lng: it.lng, lat: it.lat, x: pt.x, y: pt.y}); continue; }
+      g.items.push(it);
+      g.lng = g.items.reduce((s, q) => s + q.lng, 0) / g.items.length;
+      g.lat = g.items.reduce((s, q) => s + q.lat, 0) / g.items.length;
+      const moved = map.project([g.lng, g.lat]);
+      g.x = moved.x; g.y = moved.y;
+    }
+    for (const p of hubs) { const pt = map.project([p.lng, p.lat]); groups.push({items: [p], lng: p.lng, lat: p.lat, x: pt.x, y: pt.y, hub: true}); }
+    const singles = [];
+    for (const g of groups) {
+      let el;
+      if (g.items.length === 1) {
+        const p = g.items[0];
+        el = pinEl(p, 'button');
+        el.type = 'button';
+        el.setAttribute('aria-label', p.fixed ? `${p.name}, 기준점` : p.name);
+        const label = document.createElement('span');
+        label.className = 'nm';
+        label.textContent = p.name;
+        el.append(label);
+        el.addEventListener('click', e => { e.stopPropagation(); select(p); });
+        if (selected === p.id) el.classList.add('is-selected');
+        els.set(p.id, el);
+        singles.push({g, p, el, label});
+      } else {
+        el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'mk cluster';
+        el.setAttribute('aria-label', `${g.items.length}곳이 모여 있어요. 눌러서 확대`);
+        const disc = document.createElement('span'), no = document.createElement('span');
+        disc.className = 'disc'; no.className = 'no'; no.textContent = g.items.length;
+        el.append(disc, no);
+        const lead = g.items.find(q => q.photo);            // 모인 곳 중 사진이 있는 첫 장소의 사진 + 개수 표시
+        if (lead) addPhoto(lead, disc, () => el.classList.add('has-photo'));
+        el.addEventListener('click', e => { e.stopPropagation(); zoomInto(g.items); });
+      }
+      markers.push(new maplibregl.Marker({element: el, anchor: 'center'}).setLngLat([g.lng, g.lat]).addTo(map));
+      g.r = el.offsetWidth / 2;
+    }
+    hideCrowdedLabels(groups, singles);
+  }
+  // 이름표는 다른 핀이나 이름표를 가리지 않을 때만 둔다. 기준점 두 곳은 항상 둔다.
+  function hideCrowdedLabels(groups, singles) {
+    const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    const half = g => g.r || 22;
+    const discs = groups.map(g => [g.x - half(g), g.y - half(g), g.x + half(g), g.y + half(g)]);
+    const taken = [];
+    const order = [...singles].sort((a, b) => (b.p.fixed - a.p.fixed));
+    for (const {g, p, el, label} of order) {
+      const w = label.offsetWidth, h = label.offsetHeight, top = g.y + half(g) + 4;
+      const rect = [g.x - w / 2, top, g.x + w / 2, top + h];
+      const mine = discs[groups.indexOf(g)];
+      const clash = discs.some(d => d !== mine && hit(rect, d)) || taken.some(t => hit(rect, t));
+      if (clash && !p.fixed && selected !== p.id) el.classList.add('no-name'); else taken.push(rect);
+    }
+  }
+  function zoomInto(list) {
+    const bounds = new maplibregl.LngLatBounds();
+    for (const p of list) bounds.extend([p.lng, p.lat]);
+    const same = bounds.getNorthEast().distanceTo(bounds.getSouthWest()) < 5;  // 미터. 한 건물 안에 여러 곳
+    if (same) map.easeTo({center: bounds.getCenter(), zoom: Math.min(map.getZoom() + 2.5, 18.4), offset: shift(), duration: reduced ? 0 : 500});
+    else map.fitBounds(bounds, {padding: {...insets(), top: 110, bottom: 110}, maxZoom: 17.5, duration: reduced ? 0 : 600});
+  }
+
+  // ---- 카드
+  function select(p) {
+    selected = p.id;
+    for (const [id, el] of els) el.classList.toggle('is-selected', id === p.id);
+    els.get(p.id)?.classList.remove('no-name');
+    card.style.setProperty('--c', `var(--${p.kind === 'church' || p.kind === 'station' ? 'cafe' : p.kind})`);
+    const pic = document.getElementById('card-pic');
+    pic.replaceChildren();
+    if (p.fixed) {
+      const svg = document.createElementNS(SVG, 'svg');
+      svg.setAttribute('viewBox', '0 0 120 106'); svg.setAttribute('width', '32'); svg.setAttribute('height', '28');
+      const use = document.createElementNS(SVG, 'use');
+      use.setAttribute('href', '#' + BUILDING[p.kind]);
+      svg.append(use);
+      pic.style.background = 'var(--badge)';
+      pic.append(svg);
+    } else pic.style.background = '';
+    if (p.photo) {
+      const img = new Image();
+      img.alt = '';
+      img.addEventListener('error', () => img.remove(), {once: true});
+      img.src = p.photo;
+      pic.append(img);
+    }
+    card.querySelector('.card-tag').textContent = TAG[p.kind];
+    card.querySelector('.card-name').textContent = p.name;
+    const memo = card.querySelector('.card-note');
+    memo.textContent = p.note ? '※ ' + p.note : '';
+    memo.hidden = !p.note;
+    card.querySelector('.card-link').href = p.href;
+    card.hidden = false;
+    if (map && !map.getBounds().contains([p.lng, p.lat])) map.easeTo({center: [p.lng, p.lat], offset: shift(), duration: reduced ? 0 : 400});
+  }
+  function hideCard() {
+    selected = null;
+    card.hidden = true;
+    for (const el of els.values()) el.classList.remove('is-selected');
+  }
+  card.querySelector('.card-x').addEventListener('click', hideCard);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !card.hidden) hideCard(); });
+
+  // ---- 목록: 이름을 누르면 지도에서 그 핀을 보여 준다. 오른쪽 "네이버"는 일반 링크.
+  for (const p of items) {
+    const row = p.row;
+    if (!p.pins.length) continue;
+    const hot = v => { for (const s of p.pins) els.get(s.id)?.classList.toggle('is-hot', v); }, on = () => hot(true), off = () => hot(false);
+    row.addEventListener('mouseenter', on); row.addEventListener('mouseleave', off);
+    row.querySelector('.pick').addEventListener('click', () => {
+      if (!map || !loaded) return;
+      if (p.spots) { hideCard(); zoomInto(p.pins); }          // 지점이 여러 곳이면 모두 보이게
+      else {
+        select(p.pins[0]);
+        map.easeTo({center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 14), offset: shift(), duration: reduced ? 0 : 700});
+      }
+      stage.scrollIntoView({behavior: reduced ? 'auto' : 'smooth', block: 'start'});
+    });
+  }
+
+  start();
+  render(true);
+})();
+</script>
+</body>
+</html>
